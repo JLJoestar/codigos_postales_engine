@@ -1,0 +1,9 @@
+paso,operacion,actual,en_pila_deshacer,en_pila_rehacer,microsegundos
+1,do,consulta 97000,0,0,1.39
+2,do,consulta 97100,1,0,3.86
+3,do,consulta 97300,2,0,2.57
+4,undo,consulta 97100,1,1,3.84
+5,undo,consulta 97000,0,2,2.81
+6,redo,consulta 97100,1,1,1.8
+7,do (borra rehacer),consulta 97010,2,0,1.03
+8,redo sin nada que rehacer,consulta 97010,2,0,0.57

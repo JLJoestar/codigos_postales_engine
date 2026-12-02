@@ -1,0 +1,65 @@
+n,métrica,método,valor,unidad
+1000,construcción,motor,0.0646696,s
+1000,memoria pico construcción,motor,2.91113,MB
+1000,búsqueda exacta por CP (promedio),fuerza bruta,42.4921,µs
+1000,búsqueda exacta por CP (promedio),hash propia,0.862715,µs
+1000,rango de CP de 300 valores (promedio),fuerza bruta,44.7736,µs
+1000,rango de CP de 300 valores (promedio),BST,1.6695,µs
+1000,autocompletado por prefijo (promedio),fuerza bruta,2211.01,µs
+1000,autocompletado por prefijo (promedio),fuerza bruta (nombres pre-normalizados),48.4509,µs
+1000,autocompletado por prefijo (promedio),trie,13.324,µs
+1000,"ordenar por estado, municipio, asentamiento",sorted() de la biblioteca,0.00650048,s
+1000,"ordenar por estado, municipio, asentamiento",mezcla (divide y vencerás),0.00809904,s
+1000,"ordenar por estado, municipio, asentamiento",heap,0.00996676,s
+1000,"ordenar por estado, municipio, asentamiento",inserción (cuadrático),0.0300383,s
+1000,altura del BST (claves distintas),entrada ordenada,951,niveles (m=951)
+1000,altura del BST (claves distintas),entrada aleatoria,22,niveles (m=951)
+1000,"tasa de aciertos LRU (5 000 consultas, 80% populares)",LRU 1024,87.5,%
+10000,construcción,motor,0.607178,s
+10000,memoria pico construcción,motor,11.0916,MB
+10000,búsqueda exacta por CP (promedio),fuerza bruta,666.139,µs
+10000,búsqueda exacta por CP (promedio),hash propia,1.02045,µs
+10000,rango de CP de 300 valores (promedio),fuerza bruta,866.424,µs
+10000,rango de CP de 300 valores (promedio),BST,8.49677,µs
+10000,autocompletado por prefijo (promedio),fuerza bruta,26979.3,µs
+10000,autocompletado por prefijo (promedio),fuerza bruta (nombres pre-normalizados),502.589,µs
+10000,autocompletado por prefijo (promedio),trie,20.6942,µs
+10000,"ordenar por estado, municipio, asentamiento",sorted() de la biblioteca,0.0743826,s
+10000,"ordenar por estado, municipio, asentamiento",mezcla (divide y vencerás),0.104977,s
+10000,"ordenar por estado, municipio, asentamiento",heap,0.128925,s
+10000,"ordenar por estado, municipio, asentamiento",inserción (cuadrático),3.16229,s
+10000,altura del BST (claves distintas),entrada ordenada,7104,niveles (m=7104)
+10000,altura del BST (claves distintas),entrada aleatoria,29,niveles (m=7104)
+10000,"tasa de aciertos LRU (5 000 consultas, 80% populares)",LRU 1024,81.16,%
+50000,construcción,motor,2.34299,s
+50000,memoria pico construcción,motor,31.8765,MB
+50000,búsqueda exacta por CP (promedio),fuerza bruta,4306.16,µs
+50000,búsqueda exacta por CP (promedio),hash propia,1.06239,µs
+50000,rango de CP de 300 valores (promedio),fuerza bruta,5024.46,µs
+50000,rango de CP de 300 valores (promedio),BST,26.6901,µs
+50000,autocompletado por prefijo (promedio),fuerza bruta,141694,µs
+50000,autocompletado por prefijo (promedio),fuerza bruta (nombres pre-normalizados),4085.81,µs
+50000,autocompletado por prefijo (promedio),trie,24.1425,µs
+50000,"ordenar por estado, municipio, asentamiento",sorted() de la biblioteca,0.498492,s
+50000,"ordenar por estado, municipio, asentamiento",mezcla (divide y vencerás),0.737574,s
+50000,"ordenar por estado, municipio, asentamiento",heap,1.35518,s
+50000,"ordenar por estado, municipio, asentamiento",inserción (cuadrático),nan,"s (no medido, O(n²))"
+50000,altura del BST (claves distintas),entrada ordenada,19842,niveles (m=19842)
+50000,altura del BST (claves distintas),entrada aleatoria,33,niveles (m=19842)
+50000,"tasa de aciertos LRU (5 000 consultas, 80% populares)",LRU 1024,80.54,%
+159560,construcción,motor,5.69918,s
+159560,memoria pico construcción,motor,74.1814,MB
+159560,búsqueda exacta por CP (promedio),fuerza bruta,5139.16,µs
+159560,búsqueda exacta por CP (promedio),hash propia,1.36355,µs
+159560,rango de CP de 300 valores (promedio),fuerza bruta,6134.9,µs
+159560,rango de CP de 300 valores (promedio),BST,31.7083,µs
+159560,autocompletado por prefijo (promedio),fuerza bruta,380420,µs
+159560,autocompletado por prefijo (promedio),fuerza bruta (nombres pre-normalizados),12023.3,µs
+159560,autocompletado por prefijo (promedio),trie,26.2804,µs
+159560,"ordenar por estado, municipio, asentamiento",sorted() de la biblioteca,1.42597,s
+159560,"ordenar por estado, municipio, asentamiento",mezcla (divide y vencerás),1.61094,s
+159560,"ordenar por estado, municipio, asentamiento",heap,3.20424,s
+159560,"ordenar por estado, municipio, asentamiento",inserción (cuadrático),nan,"s (no medido, O(n²))"
+159560,altura del BST (claves distintas),entrada ordenada,31856,niveles (m=31856)
+159560,altura del BST (claves distintas),entrada aleatoria,38,niveles (m=31856)
+159560,"tasa de aciertos LRU (5 000 consultas, 80% populares)",LRU 1024,80.46,%

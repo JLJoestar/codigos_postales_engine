@@ -1,0 +1,4 @@
+data/
+results/*.png
+__pycache__/
+*.pyc
