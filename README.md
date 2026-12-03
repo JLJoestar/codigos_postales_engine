@@ -11,12 +11,38 @@ estándar solo se usa para leer el CSV, para graficar y como línea base de comp
 
 ## Datos
 
-El archivo `data/codigos_postales.csv` **no está en el repositorio**. El aviso oficial del
-catálogo permite solo uso particular y prohíbe comercializarlo o distribuirlo a terceros.
-Antes de publicar el proyecto, confirmar los términos con Correos de México.
+El motor acepta **CSV, XLSX, XLS o tablas HTML guardadas con extensión .xls**, con cualquier encabezado
+reconocible. Coloquen la base en `data/` o indíquenla con `--datos`.
 
-Para usarlo, colocar el CSV en `data/` con estas columnas, en este orden:
-`Código Postal, Estado, Municipio, Ciudad, Tipo de Asentamiento, Asentamiento, Clave de Oficina`.
+Formatos:
+- **CSV:** coma, punto y coma o tabulador. Codificación UTF-8 o Windows.
+- **XLSX:** se lee con la biblioteca estándar, sin instalar nada. Si el archivo tiene varias hojas, usa la de más columnas.
+- **XLS (Excel antiguo):** requiere `pip install xlrd`. Si no lo tienen, guárdenlo como XLSX.
+- **HTML con extensión .xls:** así descarga Correos de México. Se lee sin instalar nada.
+Por omisión, el archivo que se busca es `data/codigos_postales.csv`.
+
+El motor reconoce las columnas por nombre (sin acentos ni mayúsculas):
+
+| Campo | Nombres que reconoce |
+|---|---|
+| `cp` (código postal) | codigo postal, cp, codigo, zip |
+| `estado` | estado, d estado |
+| `municipio` | municipio, d mnpio, alcaldia |
+| `asentamiento` (nombre del lugar) | asentamiento, d asenta, colonia, nombre, name |
+
+Si la base usa otros nombres, indíquenlos con `mapa` en Python, por ejemplo
+`load_csv(ruta, mapa={"cp": "Clave", "asentamiento": "Nombre"})`. Lo que no se reconozca queda vacío.
+
+Reglas de carga:
+- Se descartan las filas vacías, las que tienen menos columnas que el encabezado y los duplicados exactos (se conserva una).
+- Si el código postal no es válido, el registro se conserva sin CP. Sigue disponible para autocompletado.
+- Si falta el municipio, el registro también se conserva.
+
+Qué necesita cada función:
+- **Requiere código postal:** búsqueda exacta, rango, grafo de municipios y benchmark.
+- **No lo requiere:** autocompletado, ordenamiento y Top-K.
+
+El catálogo oficial de Correos de México permite solo uso particular y prohíbe distribuirlo a terceros. Verificar antes de compartir el repositorio con el CSV dentro.
 
 ## Estructura
 
@@ -30,7 +56,7 @@ y genera sus propios CSV y PNG en `results/`.
 | `modulo_c/` | `grafo.py` | Grafo de municipios, BFS, Dijkstra | `python3 -m modulo_c.grafo` | `modulo_c_grados.csv`, `modulo_c_bfs.csv`, `modulo_c_rutas.csv`, `modulo_c_grados.png` |
 | `modulo_d/` | `historial.py` | Pila para deshacer/rehacer, cola de lotes | `python3 -m modulo_d.historial` | `modulo_d_historial.csv`, `modulo_d_cola_lotes.csv` |
 | `booster_lru/` | `lru.py` | Caché LRU (booster) | `python3 -m booster_lru.lru` | `booster_lru.csv`, `booster_lru.png` |
-| `nucleo/` | `motor.py` | Carga del CSV, motor que une todo, línea base, benchmark y demo | `python3 -m nucleo.motor --demo` y `--benchmark` | `benchmark.csv` y gráficas `benchmark_*.png` |
+| `nucleo/` | `motor.py` | Carga de cualquier CSV, motor que une todo, línea base, benchmark y demo | `python3 -m nucleo.motor --demo` y `--benchmark` (ambos aceptan `--datos ruta.csv`) | `benchmark.csv` y gráficas `benchmark_*.png` |
 
 Además:
 - `tests/`: 42 pruebas unitarias. `python3 -m unittest discover -s tests -p 'test_*.py' -t .`

@@ -1,4 +1,8 @@
 """Pruebas de las estructuras base: arreglo, hash, BST, trie, heap, caché, historial."""
+import os as _os
+import sys as _sys
+# Permite ejecutar este archivo directamente (botón Run, o python ruta/al/archivo.py)
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import random
 import unittest
 

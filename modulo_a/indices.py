@@ -6,6 +6,10 @@ autocompletado, y las funciones de normalización y hash propias.
 Genera sus CSV y PNG con:  python3 -m modulo_a.indices
 """
 
+import os as _os
+import sys as _sys
+# Permite ejecutar este archivo directamente (botón Run, o python ruta/al/archivo.py)
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import unicodedata
 
 

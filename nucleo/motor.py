@@ -5,6 +5,10 @@ benchmark completo y demo.
     python3 -m nucleo.motor --benchmark   benchmark completo (CSV y PNG en results/)
 """
 
+import os as _os
+import sys as _sys
+# Permite ejecutar este archivo directamente (botón Run, o python ruta/al/archivo.py)
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import csv
 import os
 import random
@@ -19,76 +23,243 @@ from booster_lru.lru import LRUCache
 
 
 class Registro:
-    """Una fila del catálogo: un asentamiento dentro de un código postal."""
+    """Una fila de la base. Los campos que no existan en la base quedan vacíos o en None."""
 
-    __slots__ = ("cp", "estado", "municipio", "ciudad", "tipo", "asentamiento", "oficina")
+    __slots__ = ("cp", "estado", "municipio", "asentamiento", "fila")
 
-    def __init__(self, cp, estado, municipio, ciudad, tipo, asentamiento, oficina):
-        self.cp = int(cp)            # código postal como entero (permite rangos)
+    def __init__(self, cp, estado, municipio, asentamiento, fila=()):
+        self.cp = cp                 # entero de 5 dígitos, o None si la base no tiene CP válido
         self.estado = estado
         self.municipio = municipio
-        self.ciudad = ciudad
-        self.tipo = tipo
         self.asentamiento = asentamiento
-        self.oficina = oficina
+        self.fila = fila             # valores originales de la fila, por si se necesitan
 
     def cp_str(self):
-        return f"{self.cp:05d}"
+        return "" if self.cp is None else f"{self.cp:05d}"
 
     def __repr__(self):
-        return (f"Registro({self.cp_str()}, {self.asentamiento!r}, "
-                f"{self.municipio!r}, {self.estado!r})")
+        return f"Registro({self.cp_str()}, {self.asentamiento!r}, {self.municipio!r}, {self.estado!r})"
 
     def __eq__(self, other):
-        return isinstance(other, Registro) and all(
-            getattr(self, s) == getattr(other, s) for s in self.__slots__)
+        return isinstance(other, Registro) and self.fila == other.fila and self.cp == other.cp
 
     def __hash__(self):
-        return hash(tuple(getattr(self, s) for s in self.__slots__))
+        return hash((self.cp, self.fila))
 
 
+# Nombres aceptados para cada campo lógico (sin acentos, minúsculas, guiones bajos como espacios).
+ALIAS = {
+    "cp": ["codigo postal", "cp", "codigo", "d codigo", "zip", "postal code"],
+    "estado": ["estado", "d estado", "state"],
+    "municipio": ["municipio", "d mnpio", "mnpio", "municipality", "alcaldia"],
+    "asentamiento": ["asentamiento", "d asenta", "colonia", "nombre", "name", "neighborhood"],
+}
 
-EXPECTED = ["Código Postal", "Estado", "Municipio", "Ciudad",
-            "Tipo de Asentamiento", "Asentamiento", "Clave de Oficina"]
+
+def detectar_columnas(encabezado, mapa=None):
+    """Índice de columna para cada campo lógico, o None si no se encontró.
+
+    `mapa` permite indicar el nombre exacto de la columna, p. ej. {"cp": "Clave"}.
+    """
+    nombres = [normalize(h).replace("_", " ") for h in encabezado]
+    cols = {}
+    for campo, alias in ALIAS.items():
+        cols[campo] = None
+        if mapa and campo in mapa:
+            if mapa[campo] in encabezado:
+                cols[campo] = encabezado.index(mapa[campo])
+            continue
+        for a in alias:
+            if a in nombres:
+                cols[campo] = nombres.index(a)
+                break
+    return cols
 
 
-def load_csv(path):
-    """Devuelve (registros: DynamicArray de Registro, reporte: dict)."""
-    report = {"filas_leidas": 0, "cp_invalido": 0, "campos_vacios": 0,
-              "duplicados": 0, "cargadas": 0}
+def _leer_csv(raw):
+    """CSV: detecta codificación (UTF-8 o Windows) y separador (coma, punto y coma o tabulador)."""
+    import io
+    try:
+        texto = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = raw.decode("cp1252", errors="replace")
+    primera = texto.split("\n", 1)[0]
+    separador = max([",", ";", "\t"], key=lambda d: primera.count(d))
+    return [fila for fila in csv.reader(io.StringIO(texto), delimiter=separador)]
+
+
+def _leer_xlsx(path):
+    """XLSX (Excel moderno): primera hoja, leída con la biblioteca estándar."""
+    import re
+    import zipfile
+    import xml.etree.ElementTree as ET
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    with zipfile.ZipFile(path) as z:
+        nombres = z.namelist()
+        compartidas = []
+        if "xl/sharedStrings.xml" in nombres:
+            for si in ET.fromstring(z.read("xl/sharedStrings.xml")).iter(ns + "si"):
+                compartidas.append("".join(t.text or "" for t in si.iter(ns + "t")))
+        hojas = sorted(n for n in nombres if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+        candidatas = [ET.fromstring(z.read(h)) for h in hojas]
+    raiz = max(candidatas, key=lambda r: max((len(f.findall(ns + "c")) for f in r.iter(ns + "row")), default=0))
+    filas = []
+    for fila in raiz.iter(ns + "row"):
+        celdas = {}
+        for c in fila.findall(ns + "c"):
+            letras = "".join(ch for ch in c.get("r", "A") if ch.isalpha())
+            col = 0
+            for ch in letras:
+                col = col * 26 + (ord(ch.upper()) - 64)
+            col -= 1
+            tipo = c.get("t")
+            v = c.find(ns + "v")
+            if tipo == "s":
+                valor = compartidas[int(v.text)] if v is not None else ""
+            elif tipo == "inlineStr":
+                valor = "".join(t.text or "" for t in c.iter(ns + "t"))
+            else:
+                valor = v.text if v is not None and v.text is not None else ""
+                if re.fullmatch(r"-?\d+\.0+", valor):      # 1000.0 -> 1000
+                    valor = valor.split(".")[0]
+            celdas[col] = valor
+        filas.append([celdas.get(i, "") for i in range(max(celdas) + 1)] if celdas else [])
+    return filas
+
+
+def _leer_html(raw):
+    """Tabla HTML guardada con extensión .xls (así las entrega Correos de México)."""
+    from html.parser import HTMLParser
+
+    class Tabla(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.filas, self.fila, self.celda = [], None, None
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "tr":
+                self.fila = []
+            elif tag in ("td", "th"):
+                self.celda = []
+
+        def handle_endtag(self, tag):
+            if tag in ("td", "th") and self.celda is not None:
+                self.fila.append(" ".join("".join(self.celda).split()))
+                self.celda = None
+            elif tag == "tr" and self.fila is not None:
+                self.filas.append(self.fila)
+                self.fila = None
+
+        def handle_data(self, d):
+            if self.celda is not None:
+                self.celda.append(d)
+
+    p = Tabla()
+    try:
+        p.feed(raw.decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        p.feed(raw.decode("iso-8859-1"))
+    return p.filas
+
+
+def _leer_xls_binario(path):
+    try:
+        import xlrd
+    except ImportError:
+        raise ValueError("Este .xls es del formato antiguo de Excel. Ábranlo en Excel y guárdenlo "
+                         "como .xlsx o .csv, o instalen xlrd con: pip install xlrd")
+    libro = xlrd.open_workbook(path)
+    mejor, mejor_ancho = [], -1
+    for hoja in libro.sheets():           # la hoja de datos es la de más columnas (la otra suele ser una nota)
+        filas = []
+        for i in range(hoja.nrows):
+            fila = []
+            for c in hoja.row(i):
+                if c.ctype == xlrd.XL_CELL_NUMBER and c.value == int(c.value):
+                    fila.append(str(int(c.value)))
+                else:
+                    fila.append(str(c.value).strip())
+            filas.append(fila)
+        ancho = max((len(f) for f in filas), default=0)
+        if ancho > mejor_ancho:
+            mejor, mejor_ancho = filas, ancho
+    return mejor
+
+
+def leer_filas(path):
+    """Lista de filas (listas de texto) de un CSV, XLSX, XLS o tabla HTML con extensión .xls."""
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    if raw[:2] == b"PK":
+        return _leer_xlsx(path)
+    if raw[:4] == b"\xd0\xcf\x11\xe0":
+        return _leer_xls_binario(path)
+    if raw.lstrip()[:1] == b"<":
+        return _leer_html(raw)
+    return _leer_csv(raw)
+
+
+def load_csv(path, mapa=None):
+    """Carga una base (CSV, XLSX, XLS o HTML) con cualquier encabezado reconocible.
+
+    Devuelve (registros: DynamicArray de Registro, reporte: dict).
+    Reglas:
+      - Antes del encabezado se saltan filas vacías o de aviso.
+      - Filas vacías o con menos columnas que el encabezado: se descartan y se cuentan.
+      - Código postal: se rellena con ceros a 5 dígitos. Si no es válido, el registro se
+        conserva con cp=None (sigue disponible para autocompletado).
+      - Duplicados exactos (todas las columnas iguales): se conserva una sola fila.
+    """
+    report = {"filas_leidas": 0, "vacias": 0, "malformadas": 0, "sin_cp": 0,
+              "duplicados": 0, "cargadas": 0, "columnas": {}}
     records = DynamicArray()
     seen = HashTable(1 << 18)
 
-    with open(path, encoding="utf-8-sig", newline="") as fh:
-        reader = csv.reader(fh)
-        header = [h.strip() for h in next(reader)]
-        if header != EXPECTED:
-            raise ValueError(f"Encabezado inesperado: {header}")
-        for row in reader:
-            report["filas_leidas"] += 1
-            if len(row) != 7:
-                report["campos_vacios"] += 1
-                continue
-            row = [c.strip() for c in row]
-            cp, estado, municipio, ciudad, tipo, asent, oficina = row
-            if cp.isdigit() and len(cp) < 5:
-                cp = cp.zfill(5)
-            if not (cp.isdigit() and len(cp) == 5):
-                report["cp_invalido"] += 1
-                continue
-            if not (estado and municipio and asent):
-                report["campos_vacios"] += 1
-                continue
-            key = (cp, estado, municipio, ciudad, tipo, asent, oficina)
-            if key in seen:
-                report["duplicados"] += 1
-                continue
-            seen.put(key, True)
-            records.append(Registro(int(cp), estado, municipio, ciudad,
-                                    tipo, asent, oficina))
-            report["cargadas"] += 1
-    return records, report
+    filas = leer_filas(path)
+    encabezado, cols, inicio = None, None, 0
+    for i, fila in enumerate(filas):
+        fila = [c.strip() for c in fila]
+        if not any(fila):
+            continue
+        candidato = detectar_columnas(fila, mapa)
+        if any(v is not None for v in candidato.values()):
+            encabezado, cols, inicio = fila, candidato, i + 1
+            break
+    if encabezado is None:
+        raise ValueError("No reconozco ninguna columna. Usen mapa=... con los nombres de sus columnas.")
+    report["columnas"] = {k: (encabezado[v] if v is not None else None) for k, v in cols.items()}
 
+    for fila in filas[inicio:]:
+        report["filas_leidas"] += 1
+        fila = [c.strip() for c in fila]
+        if not any(fila):
+            report["vacias"] += 1
+            continue
+        if len(fila) < len(encabezado):
+            report["malformadas"] += 1
+            continue
+        clave = tuple(fila[:len(encabezado)])
+        if clave in seen:
+            report["duplicados"] += 1
+            continue
+        seen.put(clave, True)
+
+        def campo(nombre):
+            i = cols[nombre]
+            return fila[i] if i is not None else ""
+
+        cp_txt = campo("cp")
+        if cp_txt.isdigit() and len(cp_txt) < 5:
+            cp_txt = cp_txt.zfill(5)
+        if cp_txt.isdigit() and len(cp_txt) == 5:
+            cp = int(cp_txt)
+        else:
+            cp = None
+            report["sin_cp"] += 1
+        records.append(Registro(cp, campo("estado"), campo("municipio"),
+                                campo("asentamiento"), tuple(fila)))
+        report["cargadas"] += 1
+    return records, report
 
 
 def bf_lookup(records, cp):
@@ -147,6 +318,8 @@ def build_municipio_graph(records):
     """
     munis = HashTable(1 << 12)   # (estado_n, municipio_n) -> [nombre, suma_cp, n, sectores]
     for r in records:
+        if r.cp is None or not r.municipio:
+            continue
         nk = (normalize(r.estado), normalize(r.municipio))
         info = munis.get(nk)
         if info is None:
@@ -196,12 +369,14 @@ class PostalEngine:
         self.trie = Trie()
         for r in records:
             self.records.append(r)
+            self.trie.insert(r.asentamiento, r)
+            if r.cp is None:
+                continue
             bucket = self.by_cp.get(r.cp)
             if bucket is None:
                 bucket = DynamicArray()
                 self.by_cp.put(r.cp, bucket)
             bucket.append(r)
-            self.trie.insert(r.asentamiento, r)
         # El BST guarda una entrada por código postal distinto (su bucket),
         # no una por registro: menos inserciones y el mismo resultado.
         for cp, bucket in self.by_cp.items():
@@ -257,6 +432,8 @@ class PostalEngine:
         counts = HashTable(1 << 12)
         for r in self.records:
             gid = self._muni_ids.get((normalize(r.estado), normalize(r.municipio)))
+            if gid is None:          # sin CP o sin municipio: no es un nodo del grafo
+                continue
             counts.put(gid, counts.get(gid, 0) + 1)
         return counts
 
@@ -502,8 +679,8 @@ def make_charts(rows):
 
 def benchmark_completo():
     rapido = "--rapido" in sys.argv
-    records, rep = load_csv(DATA)
-    records = list(records)
+    records, rep = load_csv(ruta_datos())
+    records = [r for r in records if r.cp is not None]
     print(f"Dataset: {len(records)} registros cargados ({rep})")
     sizes = [1000, 10000] if rapido else [1000, 10000, 50000, len(records)]
     rows = []
@@ -524,45 +701,69 @@ def show(titulo, registros, limite=5):
         print(f"   {r.cp_str()}  {r.asentamiento:<35} {r.municipio}, {r.estado}")
 
 
+def ruta_datos():
+    """Ruta del CSV: `--datos ruta.csv` o el archivo por omisión en data/."""
+    if "--datos" in sys.argv:
+        return sys.argv[sys.argv.index("--datos") + 1]
+    return DATA
+
+
 def demo():
     t0 = time.perf_counter()
-    records, rep = load_csv(DATA)
-    print(f"Carga: {rep['cargadas']} registros en {time.perf_counter() - t0:.2f} s "
-          f"(descartados: {rep['cp_invalido'] + rep['campos_vacios']}, duplicados: {rep['duplicados']})")
+    registros, rep = load_csv(ruta_datos())
+    print(f"Carga: {rep['cargadas']} registros en {time.perf_counter() - t0:.2f} s")
+    print(f"Columnas detectadas: {rep['columnas']}")
+    print(f"Descartes: vacías {rep['vacias']}, malformadas {rep['malformadas']}, "
+          f"sin CP {rep['sin_cp']}, duplicados {rep['duplicados']}")
 
     t0 = time.perf_counter()
-    e = PostalEngine(list(records), lru_capacity=1024)
-    print(f"Índices construidos en {time.perf_counter() - t0:.2f} s "
+    e = PostalEngine(list(registros), lru_capacity=1024)
+    print(f"Índices en {time.perf_counter() - t0:.2f} s "
           f"(grafo: {len(e.graph.names)} municipios, {e.graph.edges} aristas)")
 
-    show("Búsqueda exacta 97000 (hash)", e.lookup(97000))
-    show("Rango 97000–97299 (BST)", e.range(97000, 97299), limite=3)
-    show("Autocompletado 'merida' (trie)", e.autocomplete("merida", limit=5))
+    con_cp = [r for r in registros if r.cp is not None]
+    prefijo = next((r.asentamiento for r in registros if r.asentamiento), "")[:4]
+    if con_cp:
+        ej = con_cp[0]
+        show(f"Búsqueda exacta {ej.cp_str()} (hash)", e.lookup(ej.cp))
+        show(f"Rango {ej.cp_str()} a {ej.cp + 299:05d} (BST)", e.range(ej.cp, ej.cp + 299), limite=3)
+    else:
+        print("\nLa base no tiene códigos postales válidos: no hay hash, BST ni grafo.")
+    if prefijo:
+        show(f"Autocompletado '{prefijo}' (trie)", e.autocomplete(prefijo, limit=5))
+
     print("\nTop 5 municipios con más asentamientos (heap):")
     for conteo, nombre in e.top_municipios(5):
         print(f"   {conteo:>5}  {nombre}")
 
-    print("\nVecinos a 1 salto de Mérida, Yucatán (BFS):")
-    for nombre, saltos in e.vecinos("Yucatán", "Mérida", hops=1)[:6]:
-        print(f"   {saltos}  {nombre}")
+    if con_cp:
+        # municipio con vecinos en el grafo, para que la demo muestre algo
+        ej = next((r for r in con_cp[:2000] if r.municipio
+                   and len(e.vecinos(r.estado, r.municipio, hops=1) or []) > 1), con_cp[0])
+    if con_cp and ej.municipio:
+        vecindad = e.vecinos(ej.estado, ej.municipio, hops=2) or []
+        print(f"\nMunicipios a 2 saltos de {ej.municipio}, {ej.estado} (BFS): {len(vecindad)}")
+        for nombre, saltos in vecindad[:6]:
+            print(f"   {saltos}  {nombre}")
+        cercanos = {nombre for nombre, saltos in vecindad if saltos >= 1}
+        otro = next((r for r in con_cp if r.municipio and f"{r.municipio}, {r.estado}" in cercanos), None)
+        if otro:
+            costo, ruta = e.ruta((ej.estado, ej.municipio), (otro.estado, otro.municipio))
+            print(f"\nRuta más corta a {otro.municipio}, {otro.estado} (Dijkstra): costo {costo:.2f}")
+            print("   " + " -> ".join(ruta))
 
-    costo, ruta = e.ruta(("Yucatán", "Mérida"), ("Yucatán", "Progreso"))
-    print(f"\nRuta más corta Mérida -> Progreso (Dijkstra): costo {costo:.2f}")
-    print("   " + " -> ".join(ruta))
-
-    e.run("lookup", 97000)
-    e.run("range", 97000, 97299)
-    print("\nHistorial:", "deshacer ->", len(e.undo() or []), "registros de la consulta anterior")
-    print("Rehacer  ->", len(e.redo() or []), "registros")
-
-    e.enqueue("lookup", 97000)
-    e.enqueue("autocomplete", "itz")
+    if con_cp:
+        e.run("lookup", ej.cp)
+        e.run("range", ej.cp, ej.cp + 299)
+        print("\nHistorial: deshacer ->", len(e.undo() or []), "registros de la consulta anterior")
+        print("Rehacer  ->", len(e.redo() or []), "registros")
+        e.enqueue("lookup", ej.cp)
+    if prefijo:
+        e.enqueue("autocomplete", prefijo)
     lote = e.process_batch()
     print(f"\nLote de {len(lote)} consultas procesadas en orden FIFO")
-
     print(f"\nCaché LRU: aciertos {e.cache.hits}, fallos {e.cache.misses}, "
           f"tasa {e.cache.hit_rate() * 100:.0f}%")
-
 
 if __name__ == "__main__":
     if "--benchmark" in sys.argv:

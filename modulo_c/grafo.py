@@ -6,6 +6,10 @@ Nodos: municipios. Aristas: comparten sector postal (3 primeros dígitos), con p
 Genera sus CSV y PNG con:  python3 -m modulo_c.grafo
 """
 
+import os as _os
+import sys as _sys
+# Permite ejecutar este archivo directamente (botón Run, o python ruta/al/archivo.py)
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from modulo_a.indices import HashTable, DynamicArray
 from modulo_b.ordenamiento import BinaryHeap
 

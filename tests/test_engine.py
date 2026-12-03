@@ -1,4 +1,8 @@
 """Pruebas del motor completo: carga sucia, sorting, grafo, historial, caché."""
+import os as _os
+import sys as _sys
+# Permite ejecutar este archivo directamente (botón Run, o python ruta/al/archivo.py)
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 import os
 import tempfile
 import unittest
@@ -37,10 +41,10 @@ class TestLoader(unittest.TestCase):
     def test_dirty_rows_are_counted_and_skipped(self):
         recs, rep = load_csv(self.tmp.name)
         self.assertEqual(rep["filas_leidas"], 13)
-        self.assertEqual(rep["cp_invalido"], 1)
-        self.assertEqual(rep["duplicados"], 1)
-        self.assertEqual(rep["campos_vacios"], 2)   # municipio vacío + columnas insuficientes
-        self.assertEqual(len(recs), 9)
+        self.assertEqual(rep["malformadas"], 1)     # columnas insuficientes: se descarta
+        self.assertEqual(rep["duplicados"], 1)      # duplicado exacto: se descarta
+        self.assertEqual(rep["sin_cp"], 1)          # CP inválido: se conserva con cp=None
+        self.assertEqual(len(recs), 11)             # sin municipio y CP inválido se conservan
         self.assertEqual(rep["cargadas"], len(recs))
 
     def test_leading_zero_and_short_cp(self):
@@ -67,12 +71,12 @@ class TestEngine(unittest.TestCase):
 
     def test_lookup_exact(self):
         res = self.engine.lookup(97000)
-        self.assertEqual({r.asentamiento for r in res}, {"Mérida Centro", "Itzaes"})
+        self.assertEqual({r.asentamiento for r in res}, {"Mérida Centro", "Itzaes", "Sin municipio"})
         self.assertEqual(self.engine.lookup(99999), [])
 
     def test_range(self):
         res = self.engine.range(97000, 97100)
-        self.assertEqual([r.cp for r in res], [97000, 97000, 97010, 97100])
+        self.assertEqual([r.cp for r in res], [97000, 97000, 97000, 97010, 97100])  # incluye el de municipio vacío
 
     def test_autocomplete(self):
         self.assertEqual([r.asentamiento for r in self.engine.autocomplete("merida")],
@@ -91,7 +95,7 @@ class TestEngine(unittest.TestCase):
     def test_top_municipios(self):
         top = self.engine.top_municipios(1)
         self.assertEqual(top[0][1], "Mérida, Yucatán")
-        self.assertEqual(top[0][0], 5)
+        self.assertEqual(top[0][0], 6)   # 5 con CP válido + "CP basura", que tiene municipio pero CP inválido
 
     def test_vecinos_bfs(self):
         one = dict(self.engine.vecinos("Yucatán", "Mérida", hops=1))
@@ -157,3 +161,38 @@ class TestSorting(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFormatos(unittest.TestCase):
+    ENCABEZADO = ["Clave", "Provincia", "Ciudad", "Nombre"]
+
+    def _archivo(self, texto, sufijo):
+        f = tempfile.NamedTemporaryFile("w", suffix=sufijo, delete=False, encoding="utf-8")
+        f.write(texto)
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def test_csv_con_punto_y_coma(self):
+        ruta = self._archivo("Clave;Provincia;Ciudad;Nombre\n1001;Norte;X;Centro\n", ".csv")
+        recs, rep = load_csv(ruta, mapa={"cp": "Clave", "estado": "Provincia",
+                                         "municipio": "Ciudad", "asentamiento": "Nombre"})
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(recs[0].cp, 1001)
+        self.assertEqual(recs[0].asentamiento, "Centro")
+
+    def test_html_con_fila_de_aviso_antes_del_encabezado(self):
+        html = ("<html><body><table>"
+                "<tr><td>Aviso: uso particular</td></tr>"
+                "<tr><td>Código Postal</td><td>Estado</td><td>Municipio</td><td>Asentamiento</td></tr>"
+                "<tr><td>97000</td><td>Yucatán</td><td>Mérida</td><td>Centro</td></tr>"
+                "</table></body></html>")
+        ruta = self._archivo(html, ".xls")
+        recs, rep = load_csv(ruta)
+        self.assertEqual(len(recs), 1)
+        self.assertEqual(rep["columnas"]["cp"], "Código Postal")
+
+    def test_sin_columnas_reconocibles_avisa(self):
+        ruta = self._archivo("foo,bar\n1,2\n", ".csv")
+        with self.assertRaises(ValueError):
+            load_csv(ruta)
